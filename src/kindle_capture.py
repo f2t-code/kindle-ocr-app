@@ -21,13 +21,18 @@ import pyautogui
 from src.window_activator import activate_kindle, is_kindle_running, is_mac, send_key_mac
 
 
+# 自動判定で「→」のまま進まないとき、この枚数以内なら向きが逆とみなして「←」に切り替える。
+# 右綴じの本を2〜3ページ目から始めると、表紙まで戻ってから止まるので少し余裕を持たせる
+AUTO_FLIP_WITHIN = 5
+
+
 @dataclass
 class CaptureConfig:
   total_pages: int = 300
   delay_sec: float = 1.0
   countdown_sec: int = 3
   region: Optional[tuple[int, int, int, int]] = None
-  page_key: str = 'right'
+  page_key: str = 'right'  # 'auto' は「→」で始め、進まなければ「←」に切り替える
   auto_activate_kindle: bool = True
   reactivate_every_n: int = 10  # N枚ごとにKindleを再アクティベート（フォーカス奪取対策）
 
@@ -90,11 +95,14 @@ def capture_kindle(
   saved: list[Path] = []
   prev_hash: Optional[str] = None
   duplicate_count = 0
+  auto_key = config.page_key == 'auto'
+  page_key = 'right' if auto_key else config.page_key
 
   with mss.mss() as sct:
     region = config.region_dict() or sct.monitors[1]
 
-    for i in range(config.total_pages):
+    i = 0
+    while i < config.total_pages:
       if should_stop and should_stop():
         if progress:
           progress(i, config.total_pages, '中断されました')
@@ -131,7 +139,17 @@ def capture_kindle(
         duplicate_count += 1
         if duplicate_count >= 2:
           # 2回連続で同じ画面 = ページが進んでいない
-          if i < 3:
+          if auto_key and page_key == 'right' and i <= AUTO_FLIP_WITHIN:
+            # 右綴じ（縦書き）の本: 今の画面を1枚目として「←」で撮り直す
+            page_key = 'left'
+            for p in saved:
+              p.unlink(missing_ok=True)
+            saved.clear()
+            duplicate_count = 0
+            i = 0
+            if progress:
+              progress(0, config.total_pages, '「→」で進まないため「←」に切り替えて撮り直します')
+          elif i < 3:
             raise RuntimeError(
               f'{i}ページでページめくりが効いていない可能性があります。\n'
               '考えられる原因:\n'
@@ -139,11 +157,12 @@ def capture_kindle(
               '   → システム設定 → プライバシーとセキュリティ → アクセシビリティ\n'
               '   　 で「ターミナル」または「Python」を許可\n'
               '2. Kindleアプリが最前面でない\n'
-              '3. ページ送りキーが違う（→キー以外を試す）'
+              '3. ページめくりの向きが逆（縦書きの本は「←」、横書きの本は「→」）'
             )
-          if progress:
-            progress(i, config.total_pages, f'最終ページ検出（{i}枚で停止）')
-          break
+          else:
+            if progress:
+              progress(i, config.total_pages, f'最終ページ検出（{i}枚で停止）')
+            break
       else:
         duplicate_count = 0
 
@@ -158,7 +177,8 @@ def capture_kindle(
       # pyautogui を使う（Mac/Win共通）
       # Mac では Python が直接 CGEventPost を呼ぶ。
       # 責任プロセスは Kindle OCR.app になるので、osascript 経由より TCC 通過率が高い。
-      pyautogui.press(config.page_key)
+      pyautogui.press(page_key)
       time.sleep(config.delay_sec)
+      i += 1
 
   return saved

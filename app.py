@@ -611,6 +611,18 @@ class AllInOneTab(QWidget):
     r3.addStretch()
     s2.addLayout(r3)
 
+    # ページめくりの向き
+    r_key = QHBoxLayout()
+    r_key.addWidget(QLabel('ページめくりの向き:'))
+    self.page_key = QComboBox()
+    self.page_key.addItem('自動判定', 'auto')
+    self.page_key.addItem('← 左へ進む（縦書き・右綴じ）', 'left')
+    self.page_key.addItem('→ 右へ進む（横書き・左綴じ）', 'right')
+    r_key.addWidget(self.page_key)
+    r_key.addWidget(make_help('自動判定は本の1ページ目（表紙）から始めてください'))
+    r_key.addStretch()
+    s2.addLayout(r_key)
+
     # カウントダウン
     r4 = QHBoxLayout()
     r4.addWidget(QLabel('開始までの猶予:'))
@@ -929,6 +941,13 @@ class AllInOneTab(QWidget):
           img2 = sct.grab(region)
           hash2 = hashlib.md5(bytes(img2.rgb)).hexdigest()
 
+          if hash1 == hash2:
+            # 右綴じの本の表紙では「→」で動かないので「←」も試す
+            pyautogui.press('left')
+            time.sleep(1.2)
+            img2 = sct.grab(region)
+            hash2 = hashlib.md5(bytes(img2.rgb)).hexdigest()
+
           if hash1 != hash2:
             lines.append('✅ Kindleのページが進みました（キー送信成功）')
           else:
@@ -982,6 +1001,7 @@ class AllInOneTab(QWidget):
       delay_sec=self.delay.value(),
       countdown_sec=0,  # オーバーレイで代替するのでcapture内のカウントダウンは0
       region=self._capture_region,
+      page_key=self.page_key.currentData(),
     )
     language = self.language.currentData()
 
